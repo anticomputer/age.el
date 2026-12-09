@@ -198,7 +198,8 @@ version requirement is met."
 (defun age-config--make-age-configuration (program)
   "Make an age configuration for PROGRAM."
   (let ((version
-         (pcase (shell-command-to-string (format "%s --version" program))
+         (pcase (shell-command-to-string
+                 (format "%s --version" (shell-quote-argument program)))
            ;; assuming https://semver.org/
            ((rx (let v (seq (+ digit) "." (+ digit) "." (+ digit)))) v)
            ;; fall back to assuming a compatible version for PROGRAM
@@ -843,6 +844,11 @@ If RECIPIENTS is nil, it performs symmetric encryption."
 
 ;;; File mode hooks
 
+(defgroup age-file nil
+  "Transparent Age file encryption and decryption."
+  :tag "Age file"
+  :group 'age)
+
 (defcustom age-file-name-regexp "\\.age\\'"
   "Age file name regexp."
   :type 'regexp
@@ -1140,7 +1146,7 @@ of the function `insert-file-contents'."
 			(nth 3 error)))
 	     (let ((exists (file-exists-p local-file)))
 	       (when exists
-                 (if-let ((wrong-password (age--wrong-password-p context)))
+                 (if-let* ((wrong-password (age--wrong-password-p context)))
                      ;; Don't display the *error* buffer if we just
                      ;; have a wrong password; let the later error
                      ;; handler notify the user.
