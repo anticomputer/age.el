@@ -1,0 +1,35 @@
+name: Emacs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out the event commit without credentials
+        run: |
+          git init --quiet
+          git fetch --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --quiet --detach "$GITHUB_SHA"
+      - name: Install Emacs from Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends emacs-nox
+          emacs --version
+      - name: Generate package autoloads and byte-compile
+        run: |
+          emacs -Q --batch --eval '(progn (require (quote package)) (package-generate-autoloads "age" default-directory))'
+          emacs -Q --batch -f batch-byte-compile age.el
+      - name: Test saved Customize settings
+        run: |
+          emacs -Q --batch -L . -l test/age-test.el -f ert-run-tests-batch-and-exit
