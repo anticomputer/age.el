@@ -39,6 +39,7 @@
 ;;; Code:
 
 (require 'rfc6068)
+(require 'rx)
 (eval-when-compile (require 'cl-lib))
 (eval-when-compile (require 'subr-x))
 (eval-when-compile (require 'tramp-sh))
@@ -826,11 +827,17 @@ May either be a string or a list of strings.")
 	   age-file-inhibit-auto-save)
       (auto-save-mode 0)))
 
-;;;###autoload
+;; Autoload the command and its Customize entry, not the mode's defcustom.
+;;;###autoload (autoload 'age-encryption-mode "age" "Toggle automatic Age file encryption/decryption." t)
+;;;###autoload (custom-autoload 'age-encryption-mode "age")
 (define-minor-mode age-encryption-mode
   "Toggle automatic Age file encryption/decryption (Age Encryption mode)."
   :global t :group 'age-file
-  :initialize #'custom-initialize-after-file-load 
+  :initialize (lambda (symbol value)
+                (if load-file-name
+                    (eval-after-load 'age
+                      (apply-partially #'custom-initialize-set symbol value))
+                  (custom-initialize-set symbol value)))
   (if age-encryption-mode
       (age-file-enable)
     (age-file-disable)))
