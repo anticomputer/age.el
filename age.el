@@ -835,10 +835,8 @@ May either be a string or a list of strings.")
   "Toggle automatic Age file encryption/decryption (Age Encryption mode)."
   :global t :group 'age-file
   :initialize (lambda (symbol value)
-                (if load-file-name
-                    (eval-after-load 'age
-                      (apply-partially #'custom-initialize-set symbol value))
-                  (custom-initialize-set symbol value)))
+                (eval-after-load 'age
+                  (apply-partially #'custom-initialize-set symbol value)))
   (if age-encryption-mode
       (age-file-enable)
     (age-file-disable)))
