@@ -1277,27 +1277,33 @@ function `write-region'."
                "Select recipients for encryption.")))
 
 ;;;###autoload
-(defun age-file-enable ()
-  "Enable age file handling."
-  (interactive)
+(defun age-file-enable (&optional interactive)
+  "Enable age file handling.
+When INTERACTIVE is non-nil, report the change in the echo area."
+  (interactive (list t))
   (age-advise-tramp)
   (unless (memq age-file-handler file-name-handler-alist)
     (setq file-name-handler-alist
 	  (cons age-file-handler file-name-handler-alist))
     (add-hook 'find-file-hook #'age-file-find-file-hook)
-    (setq auto-mode-alist (cons age-file-auto-mode-alist-entry auto-mode-alist))))
+    (setq auto-mode-alist (cons age-file-auto-mode-alist-entry auto-mode-alist)))
+  (when interactive
+    (message "`age-file' enabled")))
 
 ;;;###autoload
-(defun age-file-disable ()
-  "Disable age file handling."
-  (interactive)
+(defun age-file-disable (&optional interactive)
+  "Disable age file handling.
+When INTERACTIVE is non-nil, report the change in the echo area."
+  (interactive (list t))
   (age-advise-tramp t)
   (when (memq age-file-handler file-name-handler-alist)
     (setq file-name-handler-alist
 	  (delq age-file-handler file-name-handler-alist))
     (remove-hook 'find-file-hook #'age-file-find-file-hook)
     (setq auto-mode-alist (delq age-file-auto-mode-alist-entry
-				auto-mode-alist))))
+				auto-mode-alist)))
+  (when interactive
+    (message "`age-file' disabled")))
 
 (provide 'age)
 
