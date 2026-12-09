@@ -829,7 +829,8 @@ May either be a string or a list of strings.")
 
 ;; Autoload the command and its Customize entry, not the mode's defcustom.
 ;;;###autoload (autoload 'age-encryption-mode "age" "Toggle automatic Age file encryption/decryption." t)
-;;;###autoload (custom-autoload 'age-encryption-mode "age")
+;; Use a feature so Customize doesn't mistake an age.el directory for the library.
+;;;###autoload (custom-autoload 'age-encryption-mode 'age)
 (define-minor-mode age-encryption-mode
   "Toggle automatic Age file encryption/decryption (Age Encryption mode)."
   :global t :group 'age-file
