@@ -30,9 +30,11 @@ jobs:
         run: |
           emacs -Q --batch --eval '(progn (require (quote package)) (package-generate-autoloads "age" default-directory))'
           emacs -Q --batch -f batch-byte-compile age.el
-      - name: Test saved Customize settings
+      - name: Run tests
         run: |
-          emacs -Q --batch -L . -l test/age-test.el -f ert-run-tests-batch-and-exit
+          for test in test/*-test.el; do
+            emacs -Q --batch -L . -l "$test" -f ert-run-tests-batch-and-exit
+          done
       - name: Evaluate age.el as a buffer
         run: |
           emacs -Q --batch --eval '(with-temp-buffer (insert-file-contents "age.el") (eval-buffer))'
