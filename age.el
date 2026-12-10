@@ -9,7 +9,7 @@
 ;; Homepage: https://github.com/anticomputer/age.el
 ;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: data
-;; Version: 0.1.9
+;; Version: 0.1.10
 
 ;; This file is NOT part of GNU Emacs.
 
@@ -49,7 +49,7 @@
 (defconst age-package-name "age"
   "Name of this package.")
 
-(defconst age-version-number "0.1.9"
+(defconst age-version-number "0.1.10"
   "Version number of this package.")
 
 ;;; Options
@@ -198,7 +198,8 @@ version requirement is met."
 (defun age-config--make-age-configuration (program)
   "Make an age configuration for PROGRAM."
   (let ((version
-         (pcase (shell-command-to-string (format "%s --version" program))
+         (pcase (shell-command-to-string
+                 (format "%s --version" (shell-quote-argument program)))
            ;; assuming https://semver.org/
            ((rx (let v (seq (+ digit) "." (+ digit) "." (+ digit)))) v)
            ;; fall back to assuming a compatible version for PROGRAM
@@ -401,6 +402,7 @@ question, and the callback data (if any)."
     ;; make sure our error buffer has access to buffer local context as well
     (let ((error-buffer (generate-new-buffer "*age-error")))
       (with-current-buffer error-buffer
+        (setq-local age-read-point (point-min))
         (setq-local age-context context))
       (setq error-process
 	    (make-pipe-process :name "age-error"
@@ -428,6 +430,43 @@ question, and the callback data (if any)."
   (when age-debug
     (message "debug: age stdout: %s" input)))
 
+(defconst age--stderr-error-regexp
+  (rx bol (or "age: error: " "Error: ") (group (+ nonl)))
+  "Regexp matching an error line from age or rage.")
+
+(defconst age--stderr-warning-regexp
+  (rx bol (or "age: warning: " "Warning: ") (group (+ nonl)))
+  "Regexp matching a warning line from age or rage.")
+
+(defun age--process-stderr-line (context line)
+  "Record an error or warning from stderr LINE in CONTEXT."
+  (let ((case-fold-search nil))
+    (cond
+     ((string-match age--stderr-error-regexp line)
+      (let ((error-msg (match-string 1 line)))
+        (age-context-set-result-for
+         context 'error
+         (cons `(age-error ,error-msg)
+               (age-context-result-for context 'error)))
+        (age--status-AGE_FAILED context error-msg)))
+     ((string-match age--stderr-warning-regexp line)
+      (age-context-set-result-for
+       context 'warning
+       (cons (match-string 1 line) (age-context-result-for context 'warning)))))))
+
+(defun age--process-stderr-lines (&optional flush)
+  "Process complete stderr lines in the current buffer.
+If FLUSH is non-nil, also process a final line without a newline."
+  (save-excursion
+    (goto-char age-read-point)
+    (while (and (not (eobp))
+                (or flush (save-excursion (search-forward "\n" nil t))))
+      (age--process-stderr-line
+       age-context
+       (buffer-substring-no-properties (point) (line-end-position)))
+      (forward-line 1)
+      (setq age-read-point (point)))))
+
 (defun age--process-stderr-filter (process input)
   "Filter for age client PROCESS stderr INPUT."
   (when age-debug
@@ -438,14 +477,26 @@ question, and the callback data (if any)."
       (insert input)))
   (when (buffer-live-p (process-buffer process))
     (with-current-buffer (process-buffer process)
+      ;; Keep stderr for `age-context-error-output' and parse it by line,
+      ;; since a line can arrive split across calls.
+      (save-excursion
+        (goto-char (point-max))
+        (insert input))
       (unless age-process-filter-running
         (let ((age-process-filter-running t))
-          (string-match "\\(?:age: error:\\|Error:\\) \\(.*\\)" input)
-          (let ((error-msg (match-string 1 input)))
-            (when error-msg
-              ;; age-context is buffer local
-              (age-context-set-result-for age-context 'error `((age-error ,error-msg)))
-              (age--status-AGE_FAILED age-context error-msg))))))))
+          (age--process-stderr-lines))))))
+
+(defvar age--displayed-warnings nil
+  "Warnings from `age-program' already displayed this session.")
+
+(defun age--display-warnings (context)
+  "Display warnings from `age-program' for CONTEXT.
+Each distinct warning is displayed once per session.  Add `age' to
+`warning-suppress-types' to stop them from popping up."
+  (dolist (warning (age-context-result-for context 'warning))
+    (unless (member warning age--displayed-warnings)
+      (push warning age--displayed-warnings)
+      (display-warning 'age warning))))
 
 (defun age-read-output (context)
   "Read the output file CONTEXT and return the content as a string."
@@ -463,12 +514,18 @@ question, and the callback data (if any)."
     (accept-process-output (age-context-process context) 1))
   ;; This line is needed to run the process-filter right now.
   (sleep-for 0.1)
+  (with-current-buffer (age-context-error-buffer context)
+    (age--process-stderr-lines t))
   (age-context-set-result-for
    context 'error
    (nreverse (age-context-result-for context 'error)))
+  (age-context-set-result-for
+   context 'warning
+   (nreverse (age-context-result-for context 'warning)))
   (setf (age-context-error-output context)
 	(with-current-buffer (age-context-error-buffer context)
-	  (buffer-string))))
+	  (buffer-string)))
+  (age--display-warnings context))
 
 (defun age-reset (context)
   "Reset the CONTEXT."
@@ -787,6 +844,11 @@ If RECIPIENTS is nil, it performs symmetric encryption."
 
 ;;; File mode hooks
 
+(defgroup age-file nil
+  "Transparent Age file encryption and decryption."
+  :tag "Age file"
+  :group 'age)
+
 (defcustom age-file-name-regexp "\\.age\\'"
   "Age file name regexp."
   :type 'regexp
@@ -1084,7 +1146,7 @@ of the function `insert-file-contents'."
 			(nth 3 error)))
 	     (let ((exists (file-exists-p local-file)))
 	       (when exists
-                 (if-let ((wrong-password (age--wrong-password-p context)))
+                 (if-let* ((wrong-password (age--wrong-password-p context)))
                      ;; Don't display the *error* buffer if we just
                      ;; have a wrong password; let the later error
                      ;; handler notify the user.
